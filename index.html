@@ -763,7 +763,7 @@ async function submitNZPost(){
 }
 
 function newOrderForm(){
-  return {company:'',ref:'',companyName:'',firstName:'',lastName:'',email:'',phone:'',contact:'',notes:'',bolt:'',baffle:'',street:'',street2:'',city:'',region:'',postal:'',addrQuery:'',products:[{code:'',qty:'1'}]};
+  return {company:'',ref:'',companyName:'',firstName:'',lastName:'',email:'',phone:'',contact:'',notes:'',bolt:'',baffle:'',street:'',street2:'',city:'',region:'',postal:'',country:'',addrQuery:'',products:[{code:'',qty:'1'}]};
 }
 
 function renderOrderTab(){
@@ -781,7 +781,7 @@ function renderOrderTab(){
       ${o.products.length>1?`<button class="prod-remove" data-oremove="${i}" aria-label="Remove product">✕</button>`:''}
     </div>`).join('');
   const opts=(list,sel)=>`<option value="">Please select</option>`+list.map(v=>`<option ${v===sel?'selected':''} value="${escAttr(v)}">${escAttr(v)}</option>`).join('');
-  const f=(key,label,extra='')=>`<div class="form-group"><label class="form-label">${label}</label><input class="form-input" data-ofield="${key}" autocomplete="off" ${extra} value="${escAttr(o[key])}"></div>`;
+  const f=(key,label,extra='')=>`<div class="form-group"><label class="form-label">${label}</label><input class="form-input" data-ofield="${key}" autocomplete="off" ${extra} value="${escAttr(o[key]||'')}"></div>`;
 
   return`<div class="form-switch">${switcher}</div>
     <div class="form-banner"><img src="${co.logo}" alt="${co.label}"></div>
@@ -812,14 +812,14 @@ function renderOrderTab(){
       <div class="nz-sub">Search for an address, or type it in below</div>
       <div class="form-group">
         <label class="form-label">Address Search</label>
-        <input class="form-input" id="addr-search" data-ofield="addrQuery" autocomplete="off" placeholder="Start typing a street address…" value="${escAttr(o.addrQuery)}">
+        <input class="form-input" id="addr-search" data-ofield="addrQuery" autocomplete="off" placeholder="Start typing an address (NZ first, worldwide)…" value="${escAttr(o.addrQuery)}">
         <div id="addr-results"></div>
         <div class="addr-hint">Pick a result to fill the fields below, then check them (add the street number if it's missing).</div>
       </div>
       ${f('street','Street Address')}
       ${f('street2','Street Address Line 2')}
       <div class="of-row">${f('city','City / Town')}${f('region','Region')}</div>
-      ${f('postal','Postal Code')}
+      <div class="of-row">${f('postal','Postal Code')}${f('country','Country','placeholder="New Zealand"')}</div>
       ${f('contact','Delivery Contact Person')}
       ${f('phone','Delivery Phone Number','type="tel" inputmode="tel"')}
     </div>
@@ -835,17 +835,18 @@ function runAddressSearch(q){
   addrSearchTimer=setTimeout(async()=>{
     const seq=++addrSearchSeq;
     try{
-      const res=await fetch('https://photon.komoot.io/api/?limit=6&lang=en&bbox=166,-48,179,-34&q='+encodeURIComponent(q.trim()));
+      const res=await fetch('https://photon.komoot.io/api/?limit=10&lang=en&lat=-41.0&lon=174.0&zoom=5&location_bias_scale=0.1&q='+encodeURIComponent(q.trim()));
       if(!res.ok)throw new Error('HTTP '+res.status);
       const data=await res.json();
       if(seq!==addrSearchSeq)return;
-      const hits=(data.features||[]).map(x=>x.properties).filter(pr=>pr.countrycode==='NZ'&&(pr.street||pr.name));
+      const all=(data.features||[]).map(x=>x.properties).filter(pr=>pr.street||pr.name);
+      const hits=[...all.filter(pr=>pr.countrycode==='NZ'),...all.filter(pr=>pr.countrycode!=='NZ')].slice(0,6);
       state.addrHits=hits;
       const el=document.getElementById('addr-results');
       if(!el)return;
       el.innerHTML=hits.length?`<div class="addr-results">${hits.map((pr,i)=>{
         const line1=[pr.housenumber,pr.street||pr.name].filter(Boolean).join(' ');
-        const rest=[pr.district||pr.suburb,pr.city||pr.town||pr.village||pr.county,pr.postcode].filter(Boolean).join(', ');
+        const rest=[pr.district||pr.suburb,pr.city||pr.town||pr.village||pr.county,pr.postcode,pr.countrycode!=='NZ'?pr.country:''].filter(Boolean).join(', ');
         return`<button class="addr-item" data-addrpick="${i}">${escAttr(line1)}<br><span style="color:var(--text-muted);font-size:12px;">${escAttr(rest)}</span></button>`;
       }).join('')}</div>`:'<div class="addr-hint">No matches — type the address in the fields below.</div>';
       el.querySelectorAll('[data-addrpick]').forEach(b=>{b.onclick=()=>pickAddress(parseInt(b.dataset.addrpick));});
@@ -865,6 +866,7 @@ function pickAddress(i){
   o.city=pr.city||pr.town||pr.village||pr.county||'';
   o.region=pr.state||'';
   o.postal=pr.postcode||'';
+  o.country=pr.countrycode==='NZ'?'':(pr.country||'');
   o.addrQuery='';
   render();
 }
@@ -894,7 +896,9 @@ function buildOrderPayload(o){
   const known=(o.company==='ats'?state.atsStock.standard:state.atseStock).map(x=>x.productCode);
   const canon=c=>known.find(k=>k.toUpperCase()===c.toUpperCase())||c;
   const products=o.products.filter(r=>r.code.trim()).map(r=>({'Product Code':canon(r.code.trim()),'Quantity':String(parseInt(r.qty,10))}));
-  const addrLines=[o.street,o.street2,o.city,[o.region,o.postal].filter(x=>x.trim()).join(' ')].map(x=>x.trim()).filter(Boolean);
+  const country=(o.country||'').trim();
+  const isNZ=!country||/^(nz|new zealand|aotearoa)$/i.test(country);
+  const addrLines=[o.street,o.street2,o.city,[o.region,o.postal].filter(x=>x.trim()).join(' '),isNZ?'':country].map(x=>x.trim()).filter(Boolean);
   return{
     created_at:createdAt,
     submitted_by:state.currentUser?state.currentUser.name:'',
@@ -920,7 +924,8 @@ function buildOrderPayload(o){
       'Delivery Address - Street Address Line 2':o.street2.trim(),
       'Delivery Address - City/Town':o.city.trim(),
       'Delivery Address - Region':o.region.trim(),
-      'Delivery Address - Postal / Zip Code':o.postal.trim()
+      'Delivery Address - Postal / Zip Code':o.postal.trim(),
+      'Delivery Address - Country':isNZ?'New Zealand':country
     }
   };
 }
