@@ -777,7 +777,7 @@ function renderOrderTab(){
   const codes=stock.map(s=>`<option value="${escAttr(s.productCode)}">`).join('');
   const rows=o.products.map((r,i)=>`<div class="prod-row">
       <input class="form-input code" list="of-codes" data-ocode="${i}" placeholder="Product code" autocomplete="off" autocapitalize="characters" value="${escAttr(r.code)}">
-      <input class="form-input qty" type="number" inputmode="numeric" min="1" max="1000" data-oqty="${i}" value="${escAttr(r.qty)}">
+      <input class="form-input qty" type="number" inputmode="numeric" min="1" data-oqty="${i}" value="${escAttr(r.qty)}">
       ${o.products.length>1?`<button class="prod-remove" data-oremove="${i}" aria-label="Remove product">✕</button>`:''}
     </div>`).join('');
   const opts=(list,sel)=>`<option value="">Please select</option>`+list.map(v=>`<option ${v===sel?'selected':''} value="${escAttr(v)}">${escAttr(v)}</option>`).join('');
@@ -879,7 +879,7 @@ function orderProblem(o){
   for(const r of filled){
     if(!r.code.trim())return'Enter a product code for each product row';
     const q=Number(r.qty);
-    if(!Number.isInteger(q)||q<1||q>1000)return`Quantity for ${r.code.trim()} must be a whole number from 1 to 1000`;
+    if(!Number.isInteger(q)||q<1)return`Quantity for ${r.code.trim()} must be a whole number of at least 1`;
   }
   if(o.company==='atse'&&!o.baffle)return'Choose a Baffle Treatment';
   if(o.company==='ats'&&!o.bolt)return'Choose a Bolt Down option';
